@@ -30,7 +30,7 @@ class RecruitmentTests(unittest.TestCase):
         with self.store.connect() as db:
             db.execute('UPDATE users SET profile=? WHERE id=?', (json.dumps(old), self.a))
         profile = self.store.me(self.a)
-        self.assertEqual(profile['version'], 2)
+        self.assertEqual(profile['version'], 3)
         for key in ['inventory', 'ship_classes', 'loadouts', 'salvage', 'wins', 'battles']:
             self.assertEqual(profile[key], old[key])
         self.assertEqual(len(set(profile['active_ships'])), 3)

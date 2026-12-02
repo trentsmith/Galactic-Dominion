@@ -1,0 +1,23 @@
+{
+  "planets": [
+    {"id":"varkhoss","name":"Cinderlight Port","subtitle":"Varkhoss Prime · Crimson Dominion","description":"A red industrial capital: shipwrights, narrow neon streets and veteran captains between contracts.","color":"d76958","ground":"24232e","accent":"ffb765","faction":"crimson"},
+    {"id":"viridia","name":"Lumen Reach","subtitle":"Viridia · Independent trade city","description":"An alien garden city of blue towers, living roof gardens and a busy independent spaceport.","color":"5ebdb5","ground":"172f3b","accent":"a0f4d8","faction":"independent"},
+    {"id":"nyzaroth","name":"The Lantern Threshold","subtitle":"Ny’Zaroth · Dreaming Abyss","description":"A city at the edge of the impossible: violet arcades, floating obelisks and quiet voices behind luminous visors.","color":"9479d1","ground":"211d39","accent":"b6c8ff","faction":"eldritch"}
+  ],
+  "first_names":["Aven","Neri","Tala","Orin","Vexa","Juno","Kest","Ilya","Sorin","Mara","Rook","Eris","Tovin","Senna","Kael","Yara","Dax","Levi","Nyra","Ossa","Pax","Riven","Tessa","Vail","Zeri","Cato","Fenn","Luma","Reva","Silas"],
+  "last_names":["Vale","Sol","Kestrel","Meridian","Voss","Rell","Aster","Corvin","Tide","Sable","Quill","Ardent","Nox","Vey","Wren","Ash","Nyx","Dawn","Thorne","Quasar","Rift","Silvers","Rho","Kepler"],
+  "ship_names":["Wayward Light","Quiet Thunder","Emberwake","Northbound","Last Lantern","Glass Comet","Night Courier","Copper Horizon","Wild Orbit","Silver Current","Wanderer's Rest","Dawn Signal","Starling","Black Iris","Far Promise","Afterglow"],
+  "traits":[
+    {"id":"gunner","name":"Gunner","description":"Careful bursts and reliable aim.","modifiers":{"laser_damage":1.08,"missile_damage":1.04}},
+    {"id":"navigator","name":"Navigator","description":"Fast approaches and nimble escapes.","modifiers":{"speed":1.08,"turn_speed":1.06}},
+    {"id":"engineer","name":"Engineer","description":"Extra shielding and faster recovery.","modifiers":{"shield":1.08,"shield_regen":1.1}},
+    {"id":"veteran","name":"Veteran","description":"A durable hull and steady trigger discipline.","modifiers":{"hull":1.08,"laser_cooldown":0.96}},
+    {"id":"pathfinder","name":"Pathfinder","description":"Long boosts and short ability recoveries.","modifiers":{"boost_capacity":1.1,"ability_recharge":0.94}}
+  ],
+  "greetings":["I've been waiting for a captain who actually comes down to meet the crew.","The city is full of promises. A clear contract is worth more.","I just brought my ship in. Looking for an armada with a purpose.","Fresh charts, a working reactor, and one open berth. What do you need?","I won't ask where you're going. I will ask whether we look out for each other."],
+  "resident_lines":["I'm staying planetside. The recruiting captains carry a blue contract marker.","Try the market arcade. Every incoming convoy brings different parts.","Faces change around here. The people you meet next visit may be different.","A captain's name belongs to them. Replacing a ship won't bring a lost pilot back.","The landing pads are south of the plaza. E at your ship takes you back to orbit."],
+  "vendor_names":["Salvage Exchange","Orbital Outfitters","Second Sun Workshop","The Copper Relay","Nightshift Components","Starward Supply"],
+  "hulls":["interceptor","skirmisher","guardian","bomber","support"],
+  "costs":{"interceptor":100,"skirmisher":120,"guardian":150,"bomber":180,"support":160},
+  "fittings":["engine_sprint","engine_vector","shield_bulwark","shield_recovery","weapon_focus","weapon_swarm","utility_reserve","utility_relay"]
+}

@@ -204,6 +204,16 @@ func promote_visual() -> void:
  livery_orbits.clear()
  _build_visual()
 
+func refresh_fitting_visuals() -> void:
+ for child in get_children():
+  if child is Node3D and not child is CollisionShape3D and child!=companion:
+   remove_child(child);child.queue_free()
+ livery_orbits.clear();_build_visual()
+ var crew:=CollectionCatalog.find(stats.crew_id)
+ if is_instance_valid(companion):remove_child(companion);companion.queue_free();companion=null
+ if GameFeatures.companions_enabled() and crew!=null and crew.kind=="crew" and crew.species!="Human":
+  companion=AlienCompanion.new();companion.ship=self;companion.definition=crew;add_child(companion)
+
 func demote_visual() -> void:
  if lightweight or not bool(get_meta("armada_lod",false)):return
  lightweight=true

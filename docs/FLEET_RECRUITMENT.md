@@ -1,15 +1,17 @@
 # Recruit, customize and command a fleet
 
-v0.46 adds permanent **online** ship recruitment and two-commander Fleet Duel. Each commander brings **3–50 owned vessels**, with one piloted ship and AI wingmates. A full 50v50 contains two human commanders and 98 AI. You can keep 200 ships in your account and choose a different lineup between matches.
+v0.47 adds randomized city recruitment, local space enlistment and permanent NPC losses to the existing two-commander Fleet Duel. Each commander brings **1–50 owned vessels**, with one piloted ship and AI wingmates. A full 50v50 contains two human commanders and 98 AI. You can keep 200 ships in your account and choose a different lineup between matches.
 
 ![Battle Fleet menu with developer test ships](images/fleet-recruitment.webp)
 
 The image uses a throwaway development account with 50 deployed ships; new accounts start with three issued ships and 200 salvage.
 
+The current walkable city, local armada, NPC traits and casualty rules are explained in [City Ports & Enlisted Armadas](CITY_ARMADA.md). Animals and sanctuary visits are on hold; orbiting companions remain active.
+
 ## Recruit your first ship
 
 1. Start the matching self-hosted server package. Open **Online**, enter its addresses, and sign in or create an account. [Hosting instructions](../server/README.md).
-2. Open **Recruitment**, select a contract, and click **RECRUIT SELECTED SHIP**. The server deducts the displayed salvage price and saves a unique vessel in your reserve. Crew is optional; an AI flight computer can operate every ship.
+2. Visit a city from **Connect & Lobby** to talk to randomized pilots and parts vendors. Alternatively, open **Shipyard**, select a fixed contract, and click **RECRUIT SELECTED SHIP**. The server deducts the displayed salvage price and saves a unique vessel in your reserve. Crew is optional; an AI flight computer can operate every ship.
 3. Open **Battle Fleet**, select that vessel, then choose **ADD TO BATTLE FLEET**. The heading shows how many of the 50 deployment slots you have filled. **RETURN TO RESERVE** removes an extra wingmate from the lineup.
 4. To replace an F1–F3 lead ship, use **Online Fleet → fleet slot → owned ship → DEPLOY OWNED SHIP**. If the chosen vessel already occupied a wing slot, the former lead ship moves there. Otherwise the former lead ship returns to reserve.
 
@@ -35,19 +37,19 @@ Use research, online encounters and battle rewards to obtain additional equipmen
 
 ## Fight another commander
 
-1. Both players connect to the same combat host using the same v0.46.0 client. Build and fit your lineups before joining.
+1. Both players connect to the same combat host using the same v0.47.0 client. Build and fit your lineups before joining.
 2. Exactly two commanders must be present. Choose **TEAM 1** and **TEAM 2**, then both click **READY**.
 3. The lobby leader clicks **FLEET DUEL · YOUR FLEET vs THEIR FLEET**. Each side spawns its own selected lineup. Unequal fleets are allowed; for example, seven selected ships can face fifty. The duel uses up to 100 total ships.
 4. **F1–F3** select lead ships. **[ / ]** cycle every surviving friendly vessel. The previously piloted ship returns to AI control; destruction transfers control to another survivor. Opponent takeover is rejected by the host.
 5. Give orders with **1 Follow, 2 Attack current target, 3 Defend, 4 Regroup, 5 Retreat**. W/S thrust, A/D strafe, Space/Ctrl vertical, mouse aim, Shift boost, LMB lasers, **M missiles**, Tab target, R ability.
 
-Eliminating a fleet ends the match. Otherwise the eight-minute limit compares surviving hull/shields; the shrinking sphere discourages hiding. Leaving an active duel forfeits it. The host credits the commander for all deployed ships' kills and damage, including the final blow between snapshots. Battle destruction does not delete your ships or fittings. New matches repair deployed hulls and shields.
+Eliminating a fleet ends the match. Otherwise the eight-minute limit compares surviving hull/shields; the shrinking sphere discourages hiding. Leaving an active duel forfeits it. The host credits the commander for all deployed ships' kills and damage, including the final blow between snapshots. **A destroyed NPC pilot and ship are permanently deleted from the owned/deployed roster**, including NPC ships you pilot temporarily. The personal flagship remains recoverable, surviving reserves remain owned, and reusable schematics/collectible crew remain in inventory. New matches repair surviving deployed ships. **FALLEN PILOTS** records casualties. You can continue with one remaining flagship and enlist replacements.
 
 Recruitment, fitting, trading and deployment are locked during combat. Reward settlement is idempotent and retries while the host remains running if the account service is temporarily unavailable. The result screen reports pending saves, and the next match waits for settlement. Return through **DEPLOY AGAIN** to rebuild your fleet and rejoin; it does not silently start an online rematch.
 
 ## Saves and implementation
 
-Online accounts use server profile version 2 in `server-data/galaxy.sqlite3`. Existing accounts migrate their exact three hulls and fittings to stable vessel IDs without losing inventory, currency or progression. Back up the server data folder before upgrading. Local schema 11 and local exploration/creature saves remain independent; local profiles cannot award online ships.
+Online accounts use server profile version 3 in `server-data/galaxy.sqlite3`. Existing accounts migrate their exact three hulls and fittings to stable vessel IDs without losing inventory, currency or progression. Back up the server data folder before upgrading. Local schema 12 and local exploration/creature saves remain independent; local profiles cannot award online ships.
 
 The account service owns recruitment prices, receipts, roster limits, fittings and lineup validation. A locked account snapshot supplies hulls/fittings to the Godot host, which derives combat stats from the existing ship and collectible Resources. Live combat and rewards stay host-authoritative.
 
@@ -57,8 +59,8 @@ Legacy Fleet Royale, six-pilot Free Roam/Co-op, solo 10v10 and the **200v50 / 20
 
 ## Validation
 
-- `python3 -m unittest discover -s tests -p 'test_*service.py'`: account migration, simultaneous purchases/retries, capacity/funds, blueprint consumption, all-vessel fitting, fifty-ship deployment, ownership, match locks and permanent settlement alongside market/co-op cases.
+- `python3 -m unittest discover -s tests -p 'test_*service.py'`: account migration, random city visits, permanent casualties, simultaneous purchases/retries, capacity/funds, blueprint consumption, all-vessel fitting, fifty-ship deployment, ownership, match locks and permanent settlement alongside market/co-op cases.
 - `godot --headless --path . --script res://tests/fleet_recruitment_test.gd --fixed-fps 60`: menu reachability, configured stats, all 100 spawns, packed transport budgets, late ship ownership, HUD bindings and fleet-wide combat credit.
-- `python3 tests/test_fleet_duel_network.py`: two actual ENet clients in deterministic 50v50 and 7v50 fixtures; verifies locked fittings, movement/health snapshots, final-wingmate switching, opponent ownership, forfeit and an interrupted account-service result save. The fixture freezes AI and injects health-system eliminations for reproducible attribution.
+- `python3 tests/test_fleet_duel_network.py`: two actual ENet clients in deterministic 50v50, 7v50 and post-casualty 1v3 fixtures; verifies locked fittings, movement/health snapshots, final-wingmate switching, opponent ownership, forfeit and an interrupted account-service result save. The fixture freezes AI and injects health-system eliminations for reproducible attribution.
 - `GD_TEST_DUEL_PACKAGED=1 GD_TEST_COMBAT_BINARY=/path/to/GalacticDominion.x86_64 python3 tests/test_fleet_duel_network.py`: normal live 50v50 AI combat on the exported host, with source test clients. The same live path was also run locally using `godot` as the host executable.
 - Existing two-client, six-client and disconnected co-op settlement regressions, plus the broader Godot suites, exercise retained systems. Native 1280×720 Linux captures check all four recruitment/fleet/lobby pages. Software-rendered captures report two texture shutdown warnings after closing; gameplay script checks pass. Windows GUI, Internet hosting, physical controllers and sustained human balance/performance playtests remain pending.

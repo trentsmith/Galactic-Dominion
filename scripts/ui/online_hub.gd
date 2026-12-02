@@ -75,6 +75,13 @@ func _ready() -> void:
  connect_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  connect_tab.add_theme_constant_override("separation", 14)
  connect_scroll.add_child(connect_tab)
+ var ports:=HBoxContainer.new();connect_tab.add_child(ports)
+ for city_index in range(3):
+  var city_name:=str(CityPeople.data().planets[city_index].name)
+  button(ports,"VISIT "+city_name.to_upper(),func():
+   if api.token.is_empty():status.text="Sign in before visiting an online city."
+   elif not session.client_lobby.is_empty():status.text="Leave the lobby or finish the current match before visiting a city."
+   else:session.get_parent().start_city(city_index,true))
  api_address = field(connect_tab, "Account server URL", connection.api_url)
  combat_address = field(connect_tab, "Combat server address", connection.combat_host)
  combat_port = number(connect_tab, "Combat UDP port", connection.combat_port, 65535)
@@ -125,10 +132,10 @@ Fleet Royale / Free Roam / Co-op still support up to six pilots. One session per
  lobby_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  connect_tab.add_child(lobby_info)
  var recruit_tab := VBoxContainer.new()
- recruit_tab.name = "Recruitment"
+ recruit_tab.name = "Shipyard"
  recruit_tab.add_theme_constant_override("separation", 12)
  tabs.add_child(recruit_tab)
- var recruit_intro := label("RECRUIT A FLEET\nSpend online salvage to hire permanent ships. Own up to 200 vessels; choose up to 50 for Fleet Duel.\nEvery class has different stats and an ability. Keep your ships after battle, even if destroyed.", 16)
+ var recruit_intro := label("SHIPYARD CONTRACTS / CITY RECRUITMENT\nVisit a city from Connect & Lobby to meet randomized pilots and buy rotating parts.\nNPC recruits and ships are lost permanently when destroyed in Fleet Duel. Your personal flagship is recoverable. Own 200 ships; deploy up to 50.", 16)
  recruit_intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  recruit_tab.add_child(recruit_intro)
  button(recruit_tab, "REFRESH RECRUITMENT BOARD", _refresh_recruits)
@@ -177,7 +184,7 @@ Fleet Royale / Free Roam / Co-op still support up to six pilots. One session per
  inventory.size_flags_vertical = Control.SIZE_EXPAND_FILL
  fleet_tab.add_child(inventory)
  button(fleet_tab, "COMMISSION SELECTED SHIP BLUEPRINT INTO RESERVE (CONSUMES ONE)", _commission)
- var reserve_note := label("Deploying returns the previous ship to reserve with its fittings. Contracts and commissioned vessels stay yours; unused blueprint copies remain tradable.", 13)
+ var reserve_note := label("Reserve ships keep their fittings. Deployed NPC ships can be permanently lost in Fleet Duel. Your personal flagship is recoverable; unused blueprints stay tradable.", 13)
  reserve_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  fleet_tab.add_child(reserve_note)
  var research_row := HBoxContainer.new()
@@ -243,7 +250,7 @@ func _build_battle_fleet_tab(tabs: TabContainer) -> void:
  tabs.add_child(tab)
  battle_count = label("YOUR BATTLE FLEET  /  0 OF 50 SHIPS", 20)
  tab.add_child(battle_count)
- var hint := label("Start with three issued ships, then recruit more. Select any owned vessel to customize its stats and add it to your lineup. F1–F3 are your lead ships; [ / ] lets you pilot every surviving wingmate.", 14)
+ var hint := label("Visit cities for named pilots and rotating parts. NPC ships are permanently lost on destruction in Fleet Duel; your personal flagship is recoverable. F1–F3 select lead ships; [ / ] cycles survivors.", 14)
  hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
  tab.add_child(hint)
  var row := HBoxContainer.new()

@@ -1,14 +1,28 @@
-# Galactic Dominion — Armada Presets
+# Galactic Dominion — City Ports & Enlisted Armadas
 
-A Godot 4.6.3 space-combat and exploration prototype with permanent online ship recruitment, customizable 50-ship PvP fleets, solo 1–200 fighter fleets, five ship classes, Nexus faction hulls, orbiting companions, wildlife expeditions and a personal sanctuary. GDScript and procedural 3D assets; no paid packages required.
+A Godot 4.6.3 space-combat prototype with walkable city ports, randomized recruitable pilots and parts vendors, individually fitted fleets, permanent NPC casualties, self-hosted 50-ship fleet duels and solo 1–200 fighter simulations. Original procedural 3D assets; no paid packages required. Animals and the sanctuary are on hold with their code and saves preserved. Orbiting companions remain active.
 
 ## Play
 
-Download [v0.46.0](https://github.com/trentsmith/Galactic-Dominion/releases/tag/v0.46.0), extract the entire client ZIP, and run **GalacticDominion.exe** on Windows or **GalacticDominion.x86_64** on Linux. Players do not need Godot. Back up your commander profile before upgrading: schema 11 reads previous saves, but older builds cannot read new saves.
+Download [v0.47.0](https://github.com/trentsmith/Galactic-Dominion/releases/tag/v0.47.0), extract the entire client ZIP, and run **GalacticDominion.exe** on Windows or **GalacticDominion.x86_64** on Linux. Players do not need Godot. Back up your commander profile before upgrading: schema 12 reads previous saves, but older builds cannot read new saves.
 
-For source development, clone the `phase-46-recruitment` branch. Open **Godot 4.6.3 → Import → project.godot → Import & Edit**, then press **F5**. Open-world flight is now the main menu's primary action.
+For source development, clone the `phase-47-city-armada` branch. Open **Godot 4.6.3 → Import → project.godot → Import & Edit**, then press **F5**. Open-world flight is now the main menu's primary action.
 
-## New in v0.45 — Armada Presets
+## New in v0.47 — City Ports & Enlisted Armadas
+
+Choose **Planetary cities** to land at **Cinderlight Port** on Varkhoss Prime, **Lumen Reach** on Viridia or **The Lantern Threshold** on Ny’Zaroth. Walk with WASD, look with the mouse, run with Shift, talk with **F** and return to the landing ship with **E**. Blue contacts offer pilot contracts; amber contacts sell parts. Every visit rolls eight prospective pilots, four parts stalls and six residents, with different names, traits, ships, prices and stock. The first local visit grants a one-time 200 salvage port stipend.
+
+**My armada** fits each named pilot’s ship and selects up to fifty deployed vessels, with 200 owned total. **Enlisted NPCs and their ships are permanently removed when destroyed in local Free Roam or online Fleet Duel.** Your personal flagship is recoverable, and surviving reserves remain owned. **Fallen pilots** records recent casualties. Components and collectible crew remain reusable inventory; losing a vessel does not erase unrelated collections.
+
+In solo Free Roam, approach a prospective pilot within 160m outside combat and press **F** to hail. Successful enlistment joins that physical ship to your fleet immediately; new contacts arrive in 45 seconds after recruitment or destruction. **L** lands at a nearby city planet/outpost outside combat. **E** at the city pad returns to the same orbital session with your updated fleet. City ports are accessible without conquering the planet.
+
+For online recruitment, sign in through **Online**, leave active lobbies/combat, then choose a **VISIT** city button in **Connect & Lobby**. The walkable city is a private instance; people, stock, prices, funds and recruited ships come from the account service. Return to the lobby and launch **Fleet Duel** with another commander, each bringing **1–50 actual owned ships**. Local and online progress remain separate. Shared city avatars and full recruited fleets in the legacy six-pilot online Free Roam are future work.
+
+![A walkable city port](docs/images/city-cinderlight.webp)
+
+Animals, capture and sanctuary entry points are disabled by default. Their complete code/data remain available through `GD_ENABLE_WILDLIFE=1`; orbiting companions keep their independent flag. [City controls, rules, restoration and validation](docs/CITY_ARMADA.md).
+
+## Retained Armada simulations
 
 Large fleet battles have prominent shortcuts on the main menu:
 
@@ -22,7 +36,7 @@ Click a preset, review **Your fleet / Enemy fleet** and difficulty, then click *
 
 ![Main menu with the three Armada presets](docs/images/armada-menu.webp)
 
-Settings, flight controls and Quit remain visible below the scrolling mode list. The v0.44 dogfight improvements, exploration, wildlife and saved collections are retained. [Armada guide](docs/ARMADA.md).
+Settings, flight controls and Quit remain visible below the scrolling mode list. The dogfight improvements, exploration and saved collections are retained; wildlife is archived behind its feature flag. [Armada guide](docs/ARMADA.md).
 
 ## Dogfight improvements from v0.44
 
@@ -78,23 +92,19 @@ Equip a non-human officer in **Fleet & collection → Crew** to spawn an orbiter
 
 Spend salvage on a **repair dock**, **observatory/gallery** or **workshop** (three levels each). The workshop consumes sanctuary ore, fiber and bloom to fabricate selected permanent standard blueprints. Fit them in Fleet Hangar for your next deployment. Local facilities, mining and roles stay separate from online accounts.
 
-## Land, track and rescue wildlife
+## Wildlife and sanctuary on hold
 
-Choose **Planet expeditions**, or approach an owned planet in solo flight and press **L**. **J** opens the chart and landing bot picker. **T** selects a species to track; its recent movement leaves a bounded footprint trail. Distant predators can hunt nearby passive wildlife away from your current encounter.
-
-Hold **G for two seconds within 12m** to scan. **LMB** stuns dangerous animals non-lethally; **C within 8m** captures a surveyed eligible creature. Dangerous fauna must reach half health first. **E within 10m of your landing ship** delivers surveys and secured cargo to the sanctuary. **B** switches exploring bots at the ship; **F** gathers seeds. R/N/V/Z deploy, select, attack with and recall your surface creature party. Delivery failures remain retryable. Creatures stay out of space combat; orbiting bot companions remain active.
-
-Planet animals retain restrained biological faces. Your bot companions keep their expressive faces. Landed trips return to the same orbital session.
+Wildlife expeditions, creature capture and sanctuary visits are hidden and gated off in normal play. Existing residents, bonds, habitats, cargo and discoveries remain saved. The implementation is retained for a later return. Set `GD_ENABLE_WILDLIFE=1` to use the archived planet/sanctuary routes; `GD_ENABLE_CREATURES=1` restores the older bundled development mode. Orbiting ship companions remain enabled independently. Current planet landings use the city ports described above.
 
 ## Online and other modes
 
-**Recruit → Customize → Fleet Duel:** sign in through **Online**, hire permanent vessels with salvage in **Recruitment**, then customize and assign up to **50 owned ships** in **Battle Fleet**. Each ship keeps its own component, crew and appearance fittings; inspect its resulting combat stats in the menu. Keep 200 vessels in reserve/active combined. Two commanders on opposing teams ready up and the leader launches **FLEET DUEL**. Each pilots one ship and commands their AI wingmates. Unequal lineups are supported; both sides keep their ships after defeat. Victory hull blueprints can be commissioned into owned vessels or traded unused. Start with three issued ships and recruit more as you earn salvage. [Fleet recruitment guide](docs/FLEET_RECRUITMENT.md).
+**Visit → Talk → Enlist → Customize → Fleet Duel:** hire named pilots in the city ports, fit their ships and assign up to **50 owned vessels** in **Battle Fleet**. Two commanders on opposite teams ready up and the leader launches **FLEET DUEL**. Each pilots one ship with AI wingmates. Unequal fleets and a single surviving flagship are supported. Destroyed NPCs are permanently lost; surviving ships and reserves keep their fittings. Victory blueprints can be commissioned or traded unused. Fixed hull contracts remain in **Shipyard**. [Fleet guide](docs/FLEET_RECRUITMENT.md).
 
 **Online → Launch Co-op Frontier** creates one allied team for up to six human pilots, with AI in empty ship slots. The lobby leader starts shared rescue, repair or escort work from O. The combat host validates participation, and the account service grants each eligible pilot a fixed reward once per event. Players may join an already running space session. PvP Free Roam, Fleet Royale, public profiles and trading remain available. Update clients and server together. [Windows PC hosting](server/README.md).
 
-**Planet and wreck interiors are solo-only.** Fleet Duel has two human commanders and up to 98 AI wingmates; existing Free Roam/Co-op/Royale have up to six human pilot slots. Armada uses allied/enemy AI. The self-hosted combat host is trusted and commercial anti-cheat hardening remains pending.
+**Online city walks are private instances; wreck interiors remain solo-only.** Fleet Duel has two human commanders and up to 98 AI wingmates; existing Free Roam/Co-op/Royale have up to six human pilot slots. Armada uses allied/enemy AI. The self-hosted combat host is trusted and commercial anti-cheat hardening remains pending.
 
-**Armada:** choose 1–200 fighters per side, asymmetric fleets, randomized sectors, asteroids, stars, black holes and temporary mega weapons. **Fleet Royale/Fleet War:** 3v3 or 10v10 last fleet standing. **Flight School:** safe interactive tutorial. [Armada](docs/ARMADA.md), [AI tuning](docs/ARMADA_AI.md).
+**Armada:** choose 1–200 fighters per side, asymmetric fleets, randomized sectors, asteroids, stars, black holes and temporary mega weapons. **Fleet Royale/Fleet War:** 3v3 or 10v10 arcade simulations. These and the 200-ship simulations do not deploy or risk your named NPC roster. **Flight School:** safe interactive tutorial. [Armada](docs/ARMADA.md), [AI tuning](docs/ARMADA_AI.md).
 
 ## Rare ship parts
 
@@ -114,4 +124,6 @@ Past endings have small free-roam consequences: Seal adds a reconstruction tende
 
 ## Validation
 
-Recruitment validation covers transactional server ownership, migration, fifty-ship limits, per-vessel fittings, all 100 duel spawns, compact packet budgets and fleet-wide combat credit. Actual two-client ENet tests cover 50v50, asymmetric 7v50, disconnect forfeits and reward retries; a normal live 50v50 and retained six-client/co-op paths are also exercised. The Armada preset regression verifies all three requested 200-ship formats. Release CI exports both platforms and checks the Linux game/server alongside the broader combat, exploration and creature regressions. Native Linux menu captures check layout. Windows GUI, Internet hosting, physical controllers and sustained human balance/performance playtests remain pending. [Fleet test commands and limits](docs/FLEET_RECRUITMENT.md#validation).
+The city/armada suite exercises real pedestrian movement, conversation range, hiring, exact vendor charges, failed-save rollback, save reload, named traits, permanent casualties, new space contacts, hailing controls and returning to the same parked fleet. A Godot client talks to a real HTTP account service for online city purchases and retry receipts. Service tests cover randomized stock, concurrent purchases, ownership/expiry, limits, match locks and atomic/idempotent casualties. Real ENet fixtures cover 50v50, 7v50 forfeits and 1v3 after fleet losses; normal live 50v50 and retained six-pilot/co-op paths are also exercised.
+
+The broader 31-suite gameplay run remains green with archived wildlife tests explicitly opting into their flag. Release CI exports Windows/Linux, verifies all three cities and requested Armada presets in the Linux client, tests isolated packaged server imports and runs live multiplayer checks. Native 1280×720 Linux renders check city streets, conversations and fleet menus. Windows GUI, Internet hosting, controllers and sustained human balance/performance playtests remain pending. [Commands and limits](docs/CITY_ARMADA.md#validation).

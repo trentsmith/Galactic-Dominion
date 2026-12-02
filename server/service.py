@@ -9,11 +9,16 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
+import sys
 import time
 from contextlib import contextmanager
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+# Windows' bundled Python runs in isolated mode and does not add the script
+# folder to sys.path. Only this trusted sibling directory is added.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cities
 
 CATALOG = json.loads((Path(__file__).parent / 'catalog.json').read_text())
 ITEMS = {item['id']: item for item in CATALOG}
@@ -48,13 +53,27 @@ def migrate_fleet(p):
                                   loadout=deepcopy(p['loadouts'][i]), source='Fleet issue', recruited_at=0)
                              for i, hull in enumerate(p['ship_classes'])]
         p['active_ships'] = [ship['id'] for ship in p['fleet_roster']]
-    p['version'] = 2
+    p['version'] = 3
     p.setdefault('battle_fleet', p['active_ships'][:])
+    ids = {s['id'] for s in p['fleet_roster']}
+    p.setdefault('flagship_id', 'issued-0' if 'issued-0' in ids else p['fleet_roster'][0]['id'])
+    p.setdefault('fleet_losses', [])
+    for vessel in p['fleet_roster']:
+        vessel['permadeath'] = vessel['id'] != p['flagship_id']
+        vessel.setdefault('pilot_name', 'Personal commander' if not vessel['permadeath'] else vessel['name'] + ' pilot')
+        vessel.setdefault('trait', {})
 
 def active_views(p):
     by_id = {s['id']: s for s in p['fleet_roster']}
+    p['battle_fleet'] = list(dict.fromkeys(s for s in p['battle_fleet'] if s in by_id))[:BATTLE_FLEET_CAP]
+    if not p['battle_fleet']: p['battle_fleet'] = [p['flagship_id']]
+    p['active_ships'] = p['battle_fleet'][:3]
     p['ship_classes'] = [by_id[s]['hull'] for s in p['active_ships']]
     p['loadouts'] = [deepcopy(by_id[s]['loadout']) for s in p['active_ships']]
+    # Legacy six-pilot modes retain fitted loaner seats. Fleet Duel deploys
+    # only the actual manifest, including a single surviving flagship.
+    while len(p['ship_classes']) < 3:
+        p['ship_classes'].append('interceptor'); p['loadouts'].append(standard_fitting())
 
 def rarity_for_ticket(ticket):
     return "mythic" if ticket == 0 else "legendary" if ticket < 5 else "rare" if ticket < 824 else "uncommon" if ticket < 4756 else "common"
@@ -87,6 +106,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS roam_receipts(event_id TEXT PRIMARY KEY, match_id TEXT NOT NULL REFERENCES matches(id), user_id TEXT NOT NULL, ship TEXT NOT NULL, created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS frontier_receipts(match_id TEXT NOT NULL REFERENCES matches(id), event_id TEXT NOT NULL, kind TEXT NOT NULL, participants TEXT NOT NULL, created REAL NOT NULL, PRIMARY KEY(match_id,event_id));
             CREATE TABLE IF NOT EXISTS recruitment_receipts(user_id TEXT NOT NULL REFERENCES users(id), request_id TEXT NOT NULL, offer TEXT NOT NULL, ship_id TEXT NOT NULL, PRIMARY KEY(user_id,request_id));
+            CREATE TABLE IF NOT EXISTS city_visits(user_id TEXT PRIMARY KEY REFERENCES users(id), visit_id TEXT NOT NULL, board TEXT NOT NULL, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS city_receipts(user_id TEXT NOT NULL REFERENCES users(id), request_id TEXT NOT NULL, visit_id TEXT NOT NULL, offer_id TEXT NOT NULL, ship_id TEXT NOT NULL, PRIMARY KEY(user_id,request_id));
+            CREATE TABLE IF NOT EXISTS fleet_loss_receipts(match_id TEXT NOT NULL REFERENCES matches(id), user_id TEXT NOT NULL REFERENCES users(id), ship_id TEXT NOT NULL, PRIMARY KEY(match_id,user_id,ship_id));
             ''')
             columns = {r['name'] for r in db.execute('PRAGMA table_info(users)')}
             if 'active_match' not in columns: db.execute("ALTER TABLE users ADD COLUMN active_match TEXT NOT NULL DEFAULT ''")
@@ -189,9 +211,62 @@ class Store:
     def recruitment_board(self, uid):
         p = self.me(uid)
         return {'offers': RECRUITS, 'capacity': FLEET_CAP, 'battle_capacity': BATTLE_FLEET_CAP, 'profile': p}
+    def city_visit(self, uid, planet):
+        if type(planet) is not int or planet not in range(3): raise ServiceError('Unknown city port')
+        with self.transaction() as db:
+            row = self._user(db, uid); self._unlocked(row)
+            board = cities.visit(planet, ITEMS, secrets.token_hex(16))
+            db.execute('INSERT OR REPLACE INTO city_visits VALUES(?,?,?,?)', (uid, board['visit_id'], json.dumps(board), time.time()))
+            return {'board': board, 'profile': self._profile(row)}
+    def city_buy(self, uid, visit_id, offer_id, request_id):
+        if not all(isinstance(v, str) for v in [visit_id, offer_id, request_id]) or not re.fullmatch(r'[A-Za-z0-9_-]{16,100}', request_id):
+            raise ServiceError('Invalid city transaction')
+        with self.transaction() as db:
+            user = self._user(db, uid); p = self._profile(user)
+            row = db.execute('SELECT * FROM city_visits WHERE user_id=?', (uid,)).fetchone()
+            receipt = db.execute('SELECT * FROM city_receipts WHERE user_id=? AND request_id=?', (uid, request_id)).fetchone()
+            if receipt:
+                if receipt['visit_id'] != visit_id or receipt['offer_id'] != offer_id: raise ServiceError('Receipt was used for a different offer', 409)
+                return {'profile': p, 'board': json.loads(row['board']) if row else {}, 'ship_id': receipt['ship_id'], 'already_settled': True}
+            self._unlocked(user)
+            if not row or row['visit_id'] != visit_id or row['created'] < time.time()-1800: raise ServiceError('This city visit has expired; visit the port again', 409)
+            board = json.loads(row['board'])
+            offer = next((x for x in board['offers'] if x['id'] == offer_id), None)
+            if not offer: raise ServiceError('Unknown city offer')
+            if offer_id in board['sold']: raise ServiceError('This pilot or part has already been taken; new visits bring new arrivals', 409)
+            if p['salvage'] < offer['cost']: raise ServiceError(f"Need {offer['cost']} salvage; you have {p['salvage']}")
+            sid = ''
+            if offer['kind'] == 'recruit':
+                data = offer['vessel']
+                vessel = self._new_vessel(p, data['hull'], data['name'], 'NPC enlistment')
+                sid = vessel['id']; vessel.update(deepcopy(data))
+                for item in offer['grants']:
+                    if item not in p['inventory']: self._grant(p, item, 'Enlisted pilot equipment')
+                if len(p['battle_fleet']) < BATTLE_FLEET_CAP: p['battle_fleet'].append(sid)
+            else: self._grant(p, offer['item'], 'City parts vendor')
+            p['salvage'] -= offer['cost']; board['sold'].append(offer_id)
+            active_views(p); self._save(db, uid, p)
+            db.execute('UPDATE city_visits SET board=? WHERE user_id=?', (json.dumps(board), uid))
+            db.execute('INSERT INTO city_receipts VALUES(?,?,?,?,?)', (uid, request_id, visit_id, offer_id, sid))
+            return {'profile': p, 'board': board, 'ship_id': sid, 'name': offer['name'], 'deployed': sid in p['battle_fleet']}
+
+    def _apply_fleet_losses(self, db, mid, uid, profile, destroyed, permitted):
+        if not isinstance(destroyed, list) or len(destroyed)>BATTLE_FLEET_CAP or any(not isinstance(s, str) for s in destroyed): raise ServiceError('Invalid fleet casualty report')
+        if any(s not in permitted for s in destroyed): raise ServiceError('Casualty was not deployed in this match', 403)
+        for sid in dict.fromkeys(destroyed):
+            if sid == profile['flagship_id']: continue
+            if db.execute('SELECT 1 FROM fleet_loss_receipts WHERE match_id=? AND user_id=? AND ship_id=?', (mid,uid,sid)).fetchone(): continue
+            ship = next((s for s in profile['fleet_roster'] if s['id']==sid), None)
+            if not ship: continue
+            profile['fleet_losses'].append(dict(id=sid, name=ship.get('pilot_name',ship['name']), ship=ship['name'], match_id=mid, at=int(time.time())))
+            profile['fleet_losses'] = profile['fleet_losses'][-100:]
+            profile['fleet_roster'].remove(ship)
+            if sid in profile['battle_fleet']: profile['battle_fleet'].remove(sid)
+            db.execute('INSERT INTO fleet_loss_receipts VALUES(?,?,?)', (mid,uid,sid))
+        active_views(profile)
     def _new_vessel(self, p, hull, name, source):
         if len(p['fleet_roster']) >= FLEET_CAP: raise ServiceError(f'Fleet reserve is full ({FLEET_CAP} ships)', 409)
-        ship = dict(id=secrets.token_hex(16), hull=hull, name=name, loadout=standard_fitting(), source=source, recruited_at=int(time.time()))
+        ship = dict(id=secrets.token_hex(16), hull=hull, name=name, loadout=standard_fitting(), source=source, recruited_at=int(time.time()), pilot_name=name+' pilot', trait={}, permadeath=True)
         p['fleet_roster'].append(ship)
         return ship
     def recruit(self, uid, offer, request_id, commission=False):
@@ -227,17 +302,18 @@ class Store:
             row = self._user(db, uid); self._unlocked(row); p = self._profile(row)
             ship = next((s for s in p['fleet_roster'] if s['id'] == ship_id), None)
             if not ship: raise ServiceError('That vessel is not in your reserve', 403)
-            if p['active_ships'][index] == ship_id: return p
+            if index > len(p['active_ships']): raise ServiceError('Fill the preceding lead slot first')
+            if index < len(p['active_ships']) and p['active_ships'][index] == ship_id: return p
             if ship_id in p['active_ships']: raise ServiceError('That vessel is already deployed; choose a reserve ship')
-            old_id = p['active_ships'][index]
+            old_id = p['active_ships'][index] if index < len(p['active_ships']) else ''
             crew = ship['loadout']['crew']
             if crew and any(s['id'] not in [old_id, ship_id] and s['id'] in p['battle_fleet'] and s['loadout']['crew'] == crew for s in p['fleet_roster']):
                 raise ServiceError('This vessel’s crew is assigned to another deployed ship; unassign that crew first')
             if ship_id in p['battle_fleet']:
                 other = p['battle_fleet'].index(ship_id)
                 p['battle_fleet'][other] = old_id
-            p['battle_fleet'][index] = ship_id
-            p['active_ships'][index] = ship_id
+            if index == len(p['active_ships']): p['battle_fleet'].insert(index, ship_id)
+            else: p['battle_fleet'][index] = ship_id
             active_views(p)
             self._save(db, uid, p)
             return p
@@ -278,6 +354,7 @@ class Store:
         if type(index) is not int or not 0 <= index < 3: raise ServiceError('Invalid fleet slot')
         with self.transaction() as db:
             row = self._user(db, uid); self._unlocked(row); p = self._profile(row)
+            if index >= len(p['active_ships']): raise ServiceError('No owned vessel in that lead slot; deploy a reserve ship first')
             if hull is not None:
                 # Legacy class selector: select an owned vessel, or commission a
                 # won/traded blueprint once. Never create free duplicate ships.
@@ -412,6 +489,10 @@ class Store:
         if mode == 'fleet_duel' and (len(roster) != 2 or {e['team'] for e in roster} != {0,1}): raise ServiceError('Fleet Duel needs two commanders on opposing teams')
         with self.transaction() as db:
             for uid in users: self._unlocked(self._user(db, uid))
+            roster = deepcopy(roster)
+            for entry in roster:
+                p = self._profile(self._user(db, entry['user_id']))
+                entry['deployed_ships'] = p['battle_fleet'][:] if mode == 'fleet_duel' else []
             try: db.execute('INSERT INTO matches VALUES(?,?,?,?)', (mid, json.dumps(roster), 'live', time.time()))
             except sqlite3.IntegrityError: raise ServiceError('Match already exists', 409)
             roaming = mode in ['free_roam', 'co_op']
@@ -431,6 +512,7 @@ class Store:
                 uid = entry['user_id']; p = self._profile(self._user(db, uid)); won = winner == entry['team']
                 p['battles'] += 1; p['wins'] += int(won); p['salvage'] += 60 if won else 30
                 record = metrics.get(uid, {})
+                self._apply_fleet_losses(db, mid, uid, p, record.get('destroyed_ships', []), entry.get('deployed_ships', []))
                 p['total_kills'] += max(0, min(1000, int(record.get('kills', 0))))
                 p['total_damage'] += max(0, min(1000000, float(record.get('damage', 0))))
                 if won:
@@ -533,7 +615,7 @@ class Store:
         return {'closed': mid}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'GalacticDominion/0.46.0'
+    server_version = 'GalacticDominion/0.47.0'
     def log_message(self, *_): pass
     def do_GET(self): self.handle_api('GET')
     def do_POST(self): self.handle_api('POST')
@@ -544,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length)) if length else {}
             if not isinstance(data, dict): raise ServiceError('Expected a JSON object')
             url = urlparse(self.path); path = url.path; store = self.server.store
-            if method == 'GET' and path == '/health': result = {'ok': True, 'version': '0.46.0'}
+            if method == 'GET' and path == '/health': result = {'ok': True, 'version': '0.47.0'}
             elif method == 'GET' and path == '/profiles': result = store.public(parse_qs(url.query).get('name', [''])[0])
             elif method == 'GET' and path == '/catalog': result = CATALOG
             elif method == 'POST' and path in ['/register','/login']:
@@ -578,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif method == 'POST' and path == '/fleet/deploy': result = store.deploy(uid, data.get('index'), data.get('ship_id'))
                 elif method == 'POST' and path == '/fleet/assign': result = store.assign_vessel(uid, data.get('ship_id'), data.get('deployed'))
                 elif method == 'POST' and path == '/fleet/fit': result = store.fit_vessel(uid, data.get('ship_id'), data.get('slot'), data.get('item'))
+                elif method == 'POST' and path == '/city/visit': result = store.city_visit(uid, data.get('planet'))
+                elif method == 'POST' and path == '/city/buy': result = store.city_buy(uid, data.get('visit_id'), data.get('offer_id'), data.get('request_id'))
                 elif method == 'POST' and path == '/ticket': result = store.ticket(uid)
                 elif method == 'POST' and path == '/equip': result = store.equip(uid, data.get('index'), data.get('slot'), data.get('item'), data.get('hull'))
                 elif method == 'POST' and path == '/research': result = store.research(uid, data.get('item'))
@@ -593,6 +677,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200, result)
         except ServiceError as exc: self.respond(exc.status, {'error': exc.message})
         except (ValueError, TypeError, KeyError): self.respond(400, {'error': 'Invalid request data'})
+        except (BrokenPipeError, ConnectionResetError): pass  # The client left; committed receipts remain valid.
         except Exception: self.respond(500, {'error': 'Server operation failed'})
     def respond(self, status, data):
         raw = json.dumps(data, allow_nan=False).encode()

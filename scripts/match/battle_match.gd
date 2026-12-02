@@ -52,8 +52,8 @@ func _ready() -> void:
   team_size=ArmadaCombat.count(team_size)
   enemy_team_size=ArmadaCombat.count(enemy_team_size if enemy_team_size>0 else team_size)
  elif fleet_duel and network_role != "offline":
-  team_size = clampi(team_size, 3, 50)
-  enemy_team_size = clampi(enemy_team_size, 3, 50)
+  team_size = clampi(team_size, 1, 50)
+  enemy_team_size = clampi(enemy_team_size, 1, 50)
  else:
   team_size=10 if team_size==10 and network_role=="offline" else 3
   enemy_team_size=team_size

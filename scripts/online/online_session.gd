@@ -102,14 +102,14 @@ func _peer_connected(id: int) -> void:
 func _connected() -> void:
  loading_connection=true;_set_peer_timeout(1,true)
  peer_id = multiplayer.get_unique_id()
- authenticate.rpc_id(1, str(get_meta("ticket", "")), str(ProjectSettings.get_setting("application/config/version", "0.46.0")))
+ authenticate.rpc_id(1, str(get_meta("ticket", "")), str(ProjectSettings.get_setting("application/config/version", "0.47.0")))
 
 @rpc("any_peer", "call_remote", "reliable")
 func authenticate(ticket: String, version: String = "") -> void:
  if not server_mode:
   return
  var sender := multiplayer.get_remote_sender_id()
- if version != str(ProjectSettings.get_setting("application/config/version", "0.46.0")):
+ if version != str(ProjectSettings.get_setting("application/config/version", "0.47.0")):
   reject.rpc_id(sender, "Different game build. Download the same version as the server.")
   multiplayer.multiplayer_peer.disconnect_peer(sender)
   return
@@ -251,7 +251,7 @@ func request_start(mode: String = "royale") -> void:
     stats_list.append(FleetManifest.vessel_stats(data, vessel))
     names.append(str(vessel.name))
     var crew := CollectionCatalog.find(str(vessel.loadout.crew))
-    crew_names.append(crew.display_name if crew != null else "AI flight computer")
+    crew_names.append(str(vessel.get("pilot_name",crew.display_name if crew != null else "AI flight computer")))
     slot_owners.append(id if slot == 0 else 0)
     ship_totals.append(Vector2.ZERO)
  else:
@@ -294,6 +294,13 @@ func request_start(mode: String = "royale") -> void:
   arena.ships[index].callsign = names[index]
   arena.ships[index].crew_name = crew_names[index]
   arena.ships[index].player_controlled = slot_owners[index] != 0
+  if match_mode == "fleet_duel":
+   var team: int=arena.ships[index].team
+   var data: Dictionary=members[fleet_commanders[team]].profile
+   var manifest:=FleetManifest.battle_vessels(data)
+   var slot:=index if team==0 else index-fleet_sizes.x
+   arena.ships[index].set_meta("roster_id",str(manifest[slot].id))
+   arena.ships[index].set_meta("roster_user",str(data.user_id))
  pending_feedback.clear()
  for index in range(arena.ships.size()):
   arena.ships[index].health.damaged.connect(_queue_feedback.bind(index))
@@ -321,7 +328,7 @@ func request_start(mode: String = "royale") -> void:
 @rpc("authority", "call_remote", "reliable")
 func begin_match(serialized: Array, names: Array, owners: Array, crew_names: Array, mode: String = "royale", fleet_sizes: Vector2i = Vector2i(3, 3)) -> void:
  loading_connection=true;_set_peer_timeout(1,true)
- if server_mode or serialized.size() != fleet_sizes.x + fleet_sizes.y or mini(fleet_sizes.x, fleet_sizes.y) < 3 or maxi(fleet_sizes.x, fleet_sizes.y) > 50:
+ if server_mode or serialized.size() != fleet_sizes.x + fleet_sizes.y or mini(fleet_sizes.x, fleet_sizes.y) < 1 or maxi(fleet_sizes.x, fleet_sizes.y) > 50:
   return
  var host := get_parent()
  if is_instance_valid(host.menu):
@@ -774,6 +781,11 @@ func _server_finished(winner: int, reason: String) -> void:
   for id in metrics:
    if metrics[id].user_id == entry.user_id:
     results[entry.user_id] = metrics[id]
+  if match_mode=="fleet_duel":
+   var lost: Array[String]=[]
+   for ship in arena.ships:
+    if not ship.alive and str(ship.get_meta("roster_user",""))==str(entry.user_id):lost.append(str(ship.get_meta("roster_id","")))
+   results[entry.user_id]["destroyed_ships"]=lost
  var statistics: Array = []
  for ship in arena.ships:
   statistics.append({"kills": ship.kills, "damage": ship.damage_dealt, "shots": ship.shots, "hits": ship.hits,"taken":Vector3(ship.health.shield_damage,ship.health.hull_damage,ship.health.environment_damage),"history":ship.health.damage_history,"alive":ship.alive,"hull":ship.health.hull,"shield":ship.health.shield})

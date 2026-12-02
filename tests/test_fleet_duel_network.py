@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server'))
-from service import Store, make_server
+from service import Store, make_server, active_views
 
 
 def run(left=50, right=50, forfeit=False, packaged=False):
@@ -41,6 +41,10 @@ def run(left=50, right=50, forfeit=False, packaged=False):
             uid = account['profile']['user_id']; token = account['token']
             with store.transaction() as db:
                 p = store._profile(store._user(db, uid)); p['salvage'] = 20000
+                if count < 3:
+                    p['fleet_roster'] = p['fleet_roster'][:count]
+                    p['battle_fleet'] = [s['id'] for s in p['fleet_roster']]
+                    active_views(p)
                 for item in ['variant_nexus_eldritch', 'weapon_focus']: store._grant(p, item, 'Integration fixture')
                 store._save(db, uid, p)
             board = api('/fleet/recruits', token=token)
@@ -98,9 +102,15 @@ def run(left=50, right=50, forfeit=False, packaged=False):
             for uid, token, before in accounts:
                 after = api('/me', token=token)
                 assert after['battles'] == 1
-                assert after['fleet_roster'] == before['fleet_roster'], 'Losing/destroyed fleet ownership or fittings changed'
-                assert after['battle_fleet'] == before['battle_fleet']
-                # Prove that match locks were released after settlement.
+                with store.connect() as db:
+                    lost = {r['ship_id'] for r in db.execute('SELECT ship_id FROM fleet_loss_receipts WHERE user_id=?', (uid,))}
+                expected = [s for s in before['fleet_roster'] if s['id'] not in lost]
+                assert after['fleet_roster'] == expected, 'Survivor fittings changed or a casualty was resurrected'
+                assert after['flagship_id'] in {s['id'] for s in after['fleet_roster']}, 'Personal flagship was permanently removed'
+                assert all(sid not in after['battle_fleet'] for sid in lost)
+                if not packaged and not forfeit and uid == accounts[1][0]:
+                    assert len(lost) == right - 1 and len(after['fleet_roster']) == 1, 'Destroyed NPCs did not remain lost'
+                # Prove that match locks were released after casualty/reward settlement.
                 api('/fleet/fit', {'ship_id': after['battle_fleet'][-1], 'slot': 'crew', 'item': ''}, token)
             if not packaged:
                 assert store.me(accounts[0][0])['wins'] == 1
@@ -108,7 +118,7 @@ def run(left=50, right=50, forfeit=False, packaged=False):
                 wait_log(tmp/'server.log', 'DUEL_SERVER_PASS', server)
             server_output = (tmp/'server.log').read_text(); print('Host:\n' + server_output)
             assert not any(s in server_output for s in ['SCRIPT ERROR', 'ERROR:', 'above the MTU'])
-            print(f'FLEET_DUEL_NETWORK_PASS: {left}v{right}, {"forfeit" if forfeit else "battle"}, fitted owned fleets, batched replication, switching and retried settlement')
+            print(f'FLEET_DUEL_NETWORK_PASS: {left}v{right}, {"forfeit" if forfeit else "battle"}, fitted fleets, permanent NPC losses, recoverable flagship, switching and retried settlement')
         finally:
             for proc in processes:
                 if proc.poll() is None: proc.terminate()
@@ -133,4 +143,6 @@ def wait_log(path, marker, proc):
 if __name__ == '__main__':
     packaged = os.environ.get('GD_TEST_DUEL_PACKAGED') == '1'
     run(packaged=packaged)
-    if not packaged: run(left=7, right=50, forfeit=True)
+    if not packaged:
+        run(left=7, right=50, forfeit=True)
+        run(left=1, right=3)

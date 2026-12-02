@@ -23,7 +23,8 @@ static func crew_name(data: Dictionary, slot: int) -> String:
 
 static func summary(data: Dictionary) -> String:
  var lines: PackedStringArray = []
- for slot in range(mini(3, data.get("ship_classes", []).size())):
+ var count: int=data.get("active_ships",data.get("ship_classes",[])).size()
+ for slot in range(mini(3,count)):
   lines.append("F%d  %s · %s" % [slot + 1, vessel_name(data, slot), str(data.ship_classes[slot]).capitalize()])
  return "\n".join(lines)
 
@@ -41,4 +42,4 @@ static func vessel_stats(data: Dictionary, vessel: Dictionary) -> ShipStats:
  profile.inventory = data.inventory
  profile.ship_classes[0] = str(vessel.hull)
  profile.loadouts[0] = vessel.loadout
- return profile.configured_stats(0)
+ return CityPeople.trait_stats(profile.configured_stats(0),vessel)

@@ -46,10 +46,10 @@ func _process(delta: float) -> bool:
  if arena.elapsed>.7 and not feedback_sent:
   feedback_sent=true
   arena.ships[0].health.damage(3,arena.ships.back(),"laser")
-  arena.ships[left].health.damage(3,arena.ships[left-2],"laser")
+  arena.ships[left].health.damage(3,arena.ships[maxi(0,left-2)],"laser")
  if stage==1 and arena.elapsed>3 and controls_confirmed and OS.get_environment("GD_TEST_DUEL_FORFEIT")!="1":
   stage=2
-  var wing:=arena.ships[left-2]
+  var wing:=arena.ships[maxi(0,left-2)]
   for index in range(left,arena.ships.size()):arena.ships[index].health.damage(10000,wing,"laser")
  if arena.finished and session.battle_result_pending.is_empty() and not session.battle_result_busy and stage!=3:
   if arena.winner!=0:push_error("DUEL_SERVER_WRONG_WINNER");quit(1);return false

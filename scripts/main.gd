@@ -5,6 +5,8 @@ var network: OnlineSession
 var menu: CanvasLayer
 var sanctuary_scene: SanctuaryGarden
 var surface: PlanetExpedition
+var city: CityExpedition
+var armada_layer: CanvasLayer
 var parked_roam: FreeRoamMatch
 var battle: BattleMatch
 var story_layer: CanvasLayer
@@ -88,6 +90,10 @@ func _ready() -> void:
   start_planet(int(arguments[index+1]) if index+1<arguments.size() else 0,"crew_pixlet")
 
 func _unhandled_input(event: InputEvent) -> void:
+ if is_instance_valid(city):
+  if event.is_action_pressed("story_journal"):
+   show_city_armada();get_viewport().set_input_as_handled()
+  return
  if event.is_action_pressed("story_journal") or (is_instance_valid(story_layer) and event.is_action_pressed("pause")):
   if is_instance_valid(story_layer):close_story()
   else:show_story()
@@ -378,6 +384,10 @@ func start_free_roam(peaceful: bool = false,checkpoint: Dictionary={}) -> bool:
 
 
 func _clear_surface() -> void:
+ if is_instance_valid(city):remove_child(city);city.queue_free()
+ city=null
+ if is_instance_valid(armada_layer):armada_layer.queue_free()
+ armada_layer=null
  if is_instance_valid(parked_roam): parked_roam.queue_free()
  parked_roam = null
  if is_instance_valid(sanctuary_scene):remove_child(sanctuary_scene);sanctuary_scene.queue_free()
@@ -387,6 +397,7 @@ func _clear_surface() -> void:
  surface=null
 
 func show_planets() -> void:
+ if GameFeatures.cities_enabled():show_cities();return
  if not prepare_departure(show_planets):return
  if not GameFeatures.wildlife_enabled():return_to_menu();return
  network.disconnect_session();get_tree().paused=false
@@ -400,6 +411,7 @@ func show_planets() -> void:
  selector.back_requested.connect(show_menu);selector.launched.connect(start_planet);menu.add_child(selector)
 
 func start_planet(index: int,bot_id: String="") -> void:
+ if GameFeatures.cities_enabled():start_city(index);return
  if not prepare_departure(start_planet.bind(index,bot_id)):return
  if not GameFeatures.wildlife_enabled():return_to_menu();return
  network.disconnect_session();get_tree().paused=false
@@ -414,15 +426,79 @@ func start_planet(index: int,bot_id: String="") -> void:
  surface.bot_definition=chosen;surface.sensitivity=sensitivity;surface.inverted=inverted
  surface.return_requested.connect(show_planets);surface.sanctuary_requested.connect(visit_captured_creatures);surface.landing_stats=profile.configured_stats(0);add_child(surface)
 
+func show_cities(online: bool=false) -> void:
+ if not prepare_departure(show_cities.bind(online)):return
+ _clear_surface();network.disconnect_session();get_tree().paused=false
+ if is_instance_valid(battle):battle.get_parent().remove_child(battle);battle.queue_free();battle=null
+ if is_instance_valid(menu):menu.queue_free()
+ menu=CanvasLayer.new();menu.layer=10;add_child(menu)
+ var selector:=CitySelector.new();selector.online=online
+ selector.launched.connect(func(index):start_city(index,online))
+ selector.back_requested.connect(show_online if online else show_menu)
+ menu.add_child(selector);Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+func start_city(index: int,online: bool=false) -> void:
+ if not GameFeatures.cities_enabled():return
+ var visit: Dictionary={}
+ if online:
+  if online_api.token.is_empty():show_online();return
+  var reply:=await online_api.request("/city/visit",{"planet":clampi(index,0,2)})
+  if reply.has("error"):
+   network.status_changed.emit(str(reply.error));return
+  visit=reply.data.board;online_api.account=reply.data.profile
+ if not prepare_departure(start_city.bind(index,online)):return
+ _clear_surface();network.disconnect_session();get_tree().paused=false
+ if is_instance_valid(battle):battle.get_parent().remove_child(battle);battle.queue_free();battle=null
+ if is_instance_valid(menu):menu.queue_free()
+ city=CityExpedition.new();city.planet=clampi(index,0,2);city.profile=profile;city.board=visit
+ if online:city.api=online_api
+ city.sensitivity=sensitivity;city.inverted=inverted;city.return_label="RETURN TO ONLINE LOBBY" if online else "RETURN TO CITY SELECTOR"
+ city.return_requested.connect(func():show_cities(online))
+ city.armada_requested.connect(show_city_armada);add_child(city)
+
+func land_city_from_roam(index: int) -> bool:
+ if battle is FreeRoamMatch and battle.recruits!=null and is_instance_valid(battle.recruits.conversation):
+  battle.log_label.text="LANDING REFUSED / end the active hail first.";return false
+ if not battle is FreeRoamMatch or not battle.can_land(index):
+  if battle is FreeRoamMatch:battle.log_label.text="CITY LANDING / approach the planet or its outpost and leave combat."
+  return false
+ if not save_frontier():battle.log_label.text="LANDING DENIED / your fleet could not save. "+profile.save_error;return false
+ var landed_stats:=battle.pilot.ship.stats.duplicate(true) as ShipStats
+ parked_roam=battle;remove_child(parked_roam);battle=null
+ if is_instance_valid(menu):menu.queue_free()
+ city=CityExpedition.new();city.profile=profile;city.planet=clampi(index,0,2);city.landing_stats=landed_stats
+ city.sensitivity=sensitivity;city.inverted=inverted;city.return_label="RETURN TO ORBIT"
+ city.return_requested.connect(return_from_city);city.armada_requested.connect(show_city_armada);add_child(city)
+ return true
+
+func return_from_city() -> void:
+ if is_instance_valid(city):remove_child(city);city.queue_free();city=null
+ _restore_orbit()
+ if battle is FreeRoamMatch:battle.sync_armada()
+
+func show_city_armada() -> void:
+ if is_instance_valid(armada_layer):return
+ if is_instance_valid(city) and (city.purchase_busy or is_instance_valid(city.conversation)):return
+ armada_layer=CanvasLayer.new();armada_layer.layer=25;add_child(armada_layer)
+ var screen:=ArmadaScreen.new();screen.profile=profile
+ if is_instance_valid(city):screen.api=city.api
+ screen.back_requested.connect(func():
+  if is_instance_valid(armada_layer):armada_layer.queue_free()
+  armada_layer=null
+  if battle is FreeRoamMatch:battle.sync_armada()
+  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if is_instance_valid(city) else Input.MOUSE_MODE_VISIBLE)
+ armada_layer.add_child(screen)
+
 func show_sanctuary() -> void:
  if not prepare_departure(show_sanctuary):return
- if not GameFeatures.wildlife_enabled():return_to_menu();return
+ if not GameFeatures.wildlife_enabled():print("GALACTIC_WILDLIFE_ON_HOLD");return_to_menu();return
  network.disconnect_session();get_tree().paused=false;_clear_surface()
  if is_instance_valid(battle):remove_child(battle);battle.queue_free();battle=null
  if is_instance_valid(menu):menu.queue_free()
  sanctuary_scene=SanctuaryGarden.new();sanctuary_scene.profile=profile;sanctuary_scene.back_requested.connect(return_to_menu);add_child(sanctuary_scene)
 
 func land_from_roam(index: int) -> bool:
+ if GameFeatures.cities_enabled():return land_city_from_roam(index)
  if not GameFeatures.wildlife_enabled():return false
  if not battle is FreeRoamMatch or not battle.can_land(index):
   if battle is FreeRoamMatch: battle.log_label.text = "Landing denied / own the world, approach its planet or outpost, and leave combat. Try Peaceful Flight for relaxed landings. Solo mode only."

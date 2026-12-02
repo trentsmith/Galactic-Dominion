@@ -2,7 +2,7 @@ class_name PlayerProfile
 extends RefCounted
 signal changed
 
-const VERSION := 11
+const VERSION := 12
 const SLOTS = ["engine", "shield", "weapon", "utility", "crew", "variant"]
 const DEFAULT_CREW = ["crew_astra", "crew_milo", "crew_sera"]
 var save_path := "user://commander_profile.json"
@@ -13,6 +13,7 @@ var loadouts: Array[Dictionary] = []
 var ship_classes: Array[String] = ["interceptor", "skirmisher", "guardian"]
 var exploration_records: Dictionary = {}
 var sanctuary: Dictionary = {}
+var armada: Dictionary = {}
 var frontier: Dictionary = FrontierState.defaults()
 var journey: Dictionary = JourneyState.defaults()
 var ship_story: Dictionary = ShipCampaign.defaults()
@@ -42,6 +43,7 @@ func _defaults() -> void:
  ship_story=ShipCampaign.defaults()
  story=StoryCampaign.defaults()
  sanctuary=SanctuaryState.defaults()
+ armada={}
  surface_transport = {"animals":[],"seeds":[]}
  inventory.clear()
  loadouts.clear()
@@ -103,7 +105,7 @@ func _read(path: String) -> bool:
   save_blocked = true
   notice = "This save belongs to a newer game version. Saving is disabled to preserve it."
   return false
- if not int(parsed.version) in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, VERSION] or not parsed.get("inventory") is Dictionary or not parsed.get("loadouts") is Array:
+ if not int(parsed.version) in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, VERSION] or not parsed.get("inventory") is Dictionary or not parsed.get("loadouts") is Array:
   return false
  _defaults()
  for id in parsed.inventory:
@@ -155,6 +157,8 @@ func _read(path: String) -> bool:
  total_kills = _integer(parsed.get("total_kills", 0), 0, 9999999)
  var damage_value = parsed.get("total_damage", 0.0)
  total_damage = clampf(float(damage_value), 0, 999999999) if (damage_value is float or damage_value is int) and is_finite(float(damage_value)) else 0.0
+ armada=LocalArmada.sanitize(parsed.get("armada",{}),self)
+ if not armada.is_empty():LocalArmada.views(self)
  return true
 
 func _integer(value: Variant, lower: int, upper: int) -> int:
@@ -165,10 +169,11 @@ func _integer(value: Variant, lower: int, upper: int) -> int:
  return clampi(int(value), lower, upper)
 
 func to_dict() -> Dictionary:
- return {"version": VERSION,"journey":journey.duplicate(true),"frontier":frontier.duplicate(true),"ship_story":ship_story.duplicate(true),"component_discovery":component_discovery.duplicate(true), "commander_name": commander_name, "inventory": inventory.duplicate(true), "loadouts": loadouts.duplicate(true), "ship_classes": ship_classes.duplicate(), "exploration_records": exploration_records.duplicate(true), "salvage": salvage, "battles": battles, "wins": wins, "total_kills": total_kills, "total_damage": total_damage, "sanctuary": sanctuary.duplicate(true), "surface_transport":surface_transport.duplicate(true),"story":story.duplicate(true)}
+ return {"version": VERSION,"armada":armada.duplicate(true),"journey":journey.duplicate(true),"frontier":frontier.duplicate(true),"ship_story":ship_story.duplicate(true),"component_discovery":component_discovery.duplicate(true), "commander_name": commander_name, "inventory": inventory.duplicate(true), "loadouts": loadouts.duplicate(true), "ship_classes": ship_classes.duplicate(), "exploration_records": exploration_records.duplicate(true), "salvage": salvage, "battles": battles, "wins": wins, "total_kills": total_kills, "total_damage": total_damage, "sanctuary": sanctuary.duplicate(true), "surface_transport":surface_transport.duplicate(true),"story":story.duplicate(true)}
 
 func save_profile() -> bool:
  save_error = ""
+ if not armada.is_empty():LocalArmada.sync_leads(self)
  if save_blocked:
   save_error = "Saving disabled; the original profile has been preserved."
   return false

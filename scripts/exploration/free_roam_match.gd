@@ -34,6 +34,7 @@ var scan_progress := 0.0
 var scan_index := -1
 var reward_sequence := 0
 var current_region := -1
+var recruits: SpaceRecruitDirector
 
 func _ready() -> void:
  battle_id = Crypto.new().generate_random_bytes(16).hex_encode()
@@ -53,12 +54,15 @@ func _ready() -> void:
  fleet = FleetManager.new()
  fleet.pilot = pilot
  add_child(fleet)
- var count := 3 if network_role == "offline" else 6
+ var local_manifest: Array[Dictionary]=[]
+ if network_role=="offline" and profile!=null and GameFeatures.cities_enabled():local_manifest=LocalArmada.deployed(profile)
+ var count := local_manifest.size() if not local_manifest.is_empty() else 3 if network_role == "offline" else 6
  for index in range(count):
   var ship := CombatShip.new()
   ship.team = 0 if network_role == "offline" or cooperative else index / 3
-  ship.fleet_slot = index % 3
-  ship.stats = profile.configured_stats(index) if profile != null else preconfigured_stats[index] if preconfigured_stats.size() == 6 else CLASSES[index % 3]
+  ship.fleet_slot = index if not local_manifest.is_empty() else index % 3
+  ship.lightweight=not local_manifest.is_empty() and index>=3;ship.set_meta("armada_lod",ship.lightweight)
+  ship.stats = LocalArmada.stats(profile,local_manifest[index]) if not local_manifest.is_empty() else profile.configured_stats(index) if profile != null else preconfigured_stats[index] if preconfigured_stats.size() == 6 else CLASSES[index % 3]
   ship.callsign = "Explorer %d" % (index + 1)
   ship.position = FreeRoamWorld.CENTERS[ship.team] + Vector3((index % 3 - 1) * 35, 0, 160)
   add_child(ship)
@@ -67,7 +71,9 @@ func _ready() -> void:
   ship.brain.roaming = true
   ship.brain.sensor_range = 1100
   ship.brain.roam_center = FreeRoamWorld.CENTERS[ship.team] + Vector3(0, 0, -800)
-  if profile != null:
+  if not local_manifest.is_empty():
+   ship.set_meta("armada_id",str(local_manifest[index].id));ship.callsign=str(local_manifest[index].name);ship.crew_name=str(local_manifest[index].get("pilot_name","Pilot"))
+  elif profile != null:
    var crew := CollectionCatalog.find(str(profile.loadouts[index].crew))
    ship.crew_name = crew.display_name if crew != null else "Unassigned"
   if ship.team == 0:
@@ -109,6 +115,9 @@ func _ready() -> void:
  journey_log=JourneyRecorder.new();journey_log.battle=self;add_child(journey_log)
  navigation=NavigationBeacon.new();navigation.battle=self;add_child(navigation)
  pings=TeamPings.new();pings.battle=self;add_child(pings)
+ if network_role=="offline" and GameFeatures.cities_enabled():
+  recruits=SpaceRecruitDirector.new();recruits.battle=self;add_child(recruits)
+  spatial=BattleSpatialIndex.new();spatial.rebuild(ships)
  if network_role == "server":
   hud.visible = false
   map_panel.get_parent().visible = false
@@ -264,11 +273,12 @@ func _build_roam_ui() -> void:
   landing_bot_id=str(available[0].id)
   bot_picker.item_selected.connect(func(i):landing_bot_id=str(bot_picker.get_item_metadata(i)))
   choices.add_child(bot_picker)
+ if GameFeatures.wildlife_enabled() or GameFeatures.cities_enabled():
   for index in range(3):
    var land := Button.new()
-   land.text = "LAND SHIP + DEPLOY BOT / " + PlanetCatalog.WORLDS[index].display_name
+   land.text = "LAND AT CITY / "+str(CityPeople.data().planets[index].name) if GameFeatures.cities_enabled() else "LAND SHIP + DEPLOY BOT / " + PlanetCatalog.WORLDS[index].display_name
    land.disabled = network_role != "offline"
-   land.tooltip_text = "Solo: own this world and approach its outpost within 650m or the planet within 520m of its surface, outside combat. Your fitted ship lands with the chosen bot."
+   land.tooltip_text = "Approach this planet's outpost within 650m or the planet surface within 520m outside combat. Online city visits are available from the lobby." if GameFeatures.cities_enabled() else "Solo: own this world and approach its outpost within 650m or the planet within 520m of its surface, outside combat."
    land.pressed.connect(func(): landing_requested.emit(index))
    choices.add_child(land)
  var note := Label.new()
@@ -287,15 +297,16 @@ func toggle_chart() -> void:
  Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if map_panel.visible else Input.MOUSE_MODE_CAPTURED
 
 func _unhandled_input(event: InputEvent) -> void:
+ if recruits!=null and event.is_action_pressed("frontier_use") and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and recruits.hail():get_viewport().set_input_as_handled();return
  if event.is_action_pressed("ping") and network_role!="server" and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
   var kind:=0
   if event is InputEventKey:kind=2 if event.ctrl_pressed else 1 if event.shift_pressed else 0
   pings.request(kind);get_viewport().set_input_as_handled();return
- if GameFeatures.wildlife_enabled() and event.is_action_pressed("surface_land"):
+ if (GameFeatures.wildlife_enabled() or GameFeatures.cities_enabled()) and event.is_action_pressed("surface_land"):
   for index in range(3):
    if can_land(index):
     get_viewport().set_input_as_handled();landing_requested.emit(index);return
-  log_label.text="LANDING / approach an owned world outside combat; choose Peaceful Flight for free exploration"
+  log_label.text="CITY LANDING / approach a planet or its outpost outside combat" if GameFeatures.cities_enabled() else "LANDING / approach an owned world outside combat; choose Peaceful Flight for free exploration"
   return
  if network_role == "server": return
  if event.is_action_pressed("scenic_hud"):
@@ -312,6 +323,9 @@ func _physics_process(delta: float) -> void:
  if finished: return
  if network_role != "client":
   elapsed += delta
+  if spatial!=null:
+   broadphase_clock-=delta
+   if broadphase_clock<=0:spatial.rebuild(ships);broadphase_clock=.1
   update_auras()
   if not peaceful: war.tick(delta)
   for vessel in ships:
@@ -355,7 +369,7 @@ func _update_roam_ui(delta: float) -> void:
  if is_instance_valid(war_status): war_status.text = "PEACEFUL EXPLORATION / No raids or environmental damage" if peaceful else war.briefing()
  for index in range(3):
   if can_land(index):
-   log_label.text="L: LAND SHIP / "+PlanetCatalog.WORLDS[index].display_name+" / choose explorer in the landing bot picker"
+   log_label.text="L: LAND AT CITY / "+str(CityPeople.data().planets[index].name) if GameFeatures.cities_enabled() else "L: LAND SHIP / "+PlanetCatalog.WORLDS[index].display_name+" / choose explorer in the landing bot picker"
    break
  var region := FreeRoamWorld.nearest_region(ship.position)
  if region != current_region:
@@ -467,6 +481,16 @@ func _on_eliminated(ship: CombatShip, attacker: CombatShip) -> void:
    encounter_won.emit(attacker, ship, battle_id + "-" + str(reward_sequence))
   return
  if fleet.ships.has(ship):
+  if GameFeatures.cities_enabled() and ship.has_meta("armada_id") and str(ship.get_meta("armada_id"))!=str(profile.armada.flagship_id):
+   var sid:=str(ship.get_meta("armada_id"));var pilot_name:=ship.crew_name
+   LocalArmada.lose(profile,sid,"Destroyed in free roam")
+   fleet.ships.erase(ship)
+   for i in range(fleet.ships.size()):fleet.ships[i].fleet_slot=i
+   if pilot.ship==ship and not fleet.ships.is_empty():pilot.take_control(fleet.ships[0])
+   ships.erase(ship);ship.queue_free()
+   log_label.text="PERMANENT LOSS / %s and their ship are gone. New contacts will arrive in space and cities."%pilot_name
+   if not profile.save_error.is_empty():log_label.text+=" SAVE FAILED / keep this session open and retry saving: "+profile.save_error
+   return
   respawns[ship] = 12.0
   return
  for encounter in encounters:
@@ -549,11 +573,44 @@ func survey_landmark(owner: int, ship: CombatShip) -> String:
  return ""
 
 func can_land(index: int) -> bool:
- if not GameFeatures.wildlife_enabled():return false
+ if not GameFeatures.wildlife_enabled() and not GameFeatures.cities_enabled():return false
  if network_role != "offline" or index < 0 or index >= army.worlds.size() or not is_instance_valid(pilot.ship): return false
  var ship := pilot.ship
  var region: int=[0,2,3][index]
  var planet_at: Vector3=FreeRoamWorld.CENTERS[region]+Vector3(-1000,-600,-1400)
  var near_planet:=ship.position.distance_to(planet_at)<850
  var clearance: bool=index==0 and GameFeatures.creatures_enabled() and profile!=null and profile.story.accepted and StoryCampaign.stage(profile) in [1,2]
- return ship.alive and (army.worlds[index].owner == ship.team or clearance) and (ship.position.distance_to(army.worlds[index].position)<650 or near_planet) and safe_to_service(ship)
+ return ship.alive and (GameFeatures.cities_enabled() or army.worlds[index].owner == ship.team or clearance) and (ship.position.distance_to(army.worlds[index].position)<650 or near_planet) and safe_to_service(ship)
+
+func sync_armada() -> void:
+ if network_role!="offline" or profile==null or not GameFeatures.cities_enabled():return
+ var manifest:=LocalArmada.deployed(profile)
+ var existing: Dictionary={}
+ for ship in fleet.ships:
+  if ship.has_meta("armada_id"):existing[str(ship.get_meta("armada_id"))]=ship
+ var origin: Vector3=pilot.ship.position if is_instance_valid(pilot.ship) else FreeRoamWorld.CENTERS[0]+Vector3(0,0,160)
+ var current: Array[CombatShip]=[]
+ for i in range(manifest.size()):
+  var vessel: Dictionary=manifest[i];var sid:=str(vessel.id)
+  var ship: CombatShip=existing.get(sid)
+  if not is_instance_valid(ship):
+   ship=CombatShip.new();ship.stats=LocalArmada.stats(profile,vessel);ship.team=0;ship.fleet_slot=i
+   ship.lightweight=i>=3;ship.set_meta("armada_lod",ship.lightweight);ship.position=origin+Vector3((i%6-2)*25,20+(i/6)*12,65)
+   ship.set_meta("armada_id",sid);add_child(ship);ships.append(ship)
+   ship.eliminated.connect(fleet.on_eliminated);ship.eliminated.connect(_on_eliminated)
+   ship.targeting.selection_range=1400;ship.brain.sensor_range=1100;ship.brain.roaming=true
+   ship.brain.command="follow";ship.brain.leader=pilot.ship;ship.set_meta("spawn_protection",5.0)
+  else:
+   var hull_ratio:=ship.health.hull/ship.health.max_hull;var shield_ratio:=ship.health.shield/maxf(1,ship.health.max_shield)
+   ship.stats=LocalArmada.stats(profile,vessel)
+   ship.health.max_hull=ship.stats.hull;ship.health.max_shield=ship.stats.shield;ship.health.regen_rate=ship.stats.shield_regen
+   ship.health.hull=hull_ratio*ship.health.max_hull;ship.health.shield=shield_ratio*ship.health.max_shield;ship.weapons.configure(ship.stats)
+   ship.movement.boost_energy=minf(ship.movement.boost_energy,ship.stats.boost_capacity);ship.refresh_fitting_visuals()
+  ship.callsign=str(vessel.name);ship.crew_name=str(vessel.get("pilot_name","Pilot"));ship.fleet_slot=i;current.append(ship)
+ for sid in existing:
+  if not str(sid) in profile.armada.deployed:
+   var old: CombatShip=existing[sid]
+   if pilot.ship==old:pilot.take_control(current[0])
+   respawns.erase(old);ships.erase(old);old.queue_free()
+ fleet.ships=current
+ if spatial!=null:spatial.rebuild(ships)
